@@ -1,0 +1,161 @@
+import pandas as pd
+import matplotlib.pyplot as plt
+import seaborn as sns
+
+from sklearn.preprocessing import OneHotEncoder
+from sklearn.model_selection import train_test_split
+from sklearn.metrics import mean_absolute_percentage_error
+from sklearn import svm
+from sklearn.ensemble import RandomForestRegressor
+from sklearn.linear_model import LinearRegression
+
+
+def load_data(path):
+    """Load the dataset from the given Excel file path."""
+    dataset = pd.read_excel(path)
+    return dataset
+
+
+def explore_data(dataset):
+    """Print head, shape, and plot correlations and categorical distributions."""
+    print("First 5 rows:\n", dataset.head())
+    print("\nDataset shape:", dataset.shape)
+
+    # Correlation heatmap for numerical data
+    numerical_dataset = dataset.select_dtypes(include=['number'])
+    plt.figure(figsize=(12, 6))
+    sns.heatmap(
+        numerical_dataset.corr(),
+        cmap='BrBG',
+        fmt='.2f',
+        linewidths=2,
+        annot=True
+    )
+    plt.title("Correlation Heatmap")
+    plt.show()
+
+    # Barplot for number of unique values in categorical features
+    obj = (dataset.dtypes == 'object')
+    object_cols = list(obj[obj].index)
+
+    unique_values = [dataset[col].nunique() for col in object_cols]
+
+    plt.figure(figsize=(10, 6))
+    plt.title('No. Unique values of Categorical Features')
+    plt.xticks(rotation=90)
+    sns.barplot(x=object_cols, y=unique_values)
+    plt.show()
+
+    # Barplot for count distribution of categorical features
+    plt.figure(figsize=(18, 36))
+    index = 1
+    for col in object_cols:
+        y = dataset[col].value_counts()
+        plt.subplot(len(object_cols), 1, index)
+        plt.xticks(rotation=90)
+        sns.barplot(x=list(y.index), y=y)
+        plt.title(f"Distribution of {col}")
+        index += 1
+    plt.tight_layout()
+    plt.show()
+
+
+def clean_data(dataset):
+    """Clean the dataset: drop Id, fill or drop missing values."""
+    # Drop Id column
+    if 'Id' in dataset.columns:
+        dataset = dataset.drop(['Id'], axis=1)
+
+    # Fill null SalePrice with mean
+    if 'SalePrice' in dataset.columns:
+        dataset['SalePrice'] = dataset['SalePrice'].fillna(dataset['SalePrice'].mean())
+
+    # Drop any remaining rows with nulls
+    new_dataset = dataset.dropna()
+
+    return new_dataset
+
+
+def encode_features(dataset):
+    """One-hot encode object (categorical) features."""
+    s = (dataset.dtypes == 'object')
+    object_cols = list(s[s].index)
+    print("Categorical variables:", object_cols)
+
+    OH_encoder = OneHotEncoder(sparse_output=False, handle_unknown='ignore')
+    OH_cols = pd.DataFrame(OH_encoder.fit_transform(dataset[object_cols]))
+    OH_cols.index = dataset.index
+    OH_cols.columns = OH_encoder.get_feature_names_out()
+
+    df_num = dataset.drop(object_cols, axis=1)
+    df_final = pd.concat([df_num, OH_cols], axis=1)
+
+    return df_final
+
+
+def split_data(df_final):
+    """Split the data into train and validation sets."""
+    X = df_final.drop(['SalePrice'], axis=1)
+    Y = df_final['SalePrice']
+    X_train, X_valid, Y_train, Y_valid = train_test_split(
+        X, Y, train_size=0.8, test_size=0.2, random_state=0
+    )
+    return X_train, X_valid, Y_train, Y_valid
+
+
+def train_and_evaluate(X_train, X_valid, Y_train, Y_valid):
+    """Train 3 models and evaluate using MAPE."""
+    results = {}
+
+    # 1. SVM (SVR)
+    model_SVR = svm.SVR()
+    model_SVR.fit(X_train, Y_train)
+    Y_pred_svr = model_SVR.predict(X_valid)
+    mape_svr = mean_absolute_percentage_error(Y_valid, Y_pred_svr)
+    results['SVR'] = mape_svr
+    print("SVR MAPE:", mape_svr)
+
+    # 2. Random Forest Regressor
+    model_RFR = RandomForestRegressor(n_estimators=10, random_state=0)
+    model_RFR.fit(X_train, Y_train)
+    Y_pred_rfr = model_RFR.predict(X_valid)
+    mape_rfr = mean_absolute_percentage_error(Y_valid, Y_pred_rfr)
+    results['RandomForest'] = mape_rfr
+    print("Random Forest MAPE:", mape_rfr)
+
+    # 3. Linear Regression
+    model_LR = LinearRegression()
+    model_LR.fit(X_train, Y_train)
+    Y_pred_lr = model_LR.predict(X_valid)
+    mape_lr = mean_absolute_percentage_error(Y_valid, Y_pred_lr)
+    results['LinearRegression'] = mape_lr
+    print("Linear Regression MAPE:", mape_lr)
+
+    return results
+
+
+def main():
+    # Path to dataset
+    data_path = "HousePricePrediction.xlsx"  # change if your file path is different
+
+    # Load and explore
+    dataset = load_data(data_path)
+    explore_data(dataset)
+
+    # Clean and encode
+    cleaned = clean_data(dataset)
+    df_final = encode_features(cleaned)
+
+    # Split
+    X_train, X_valid, Y_train, Y_valid = split_data(df_final)
+
+    # Train and evaluate
+    results = train_and_evaluate(X_train, X_valid, Y_train, Y_valid)
+
+    print("\nModel performance (MAPE):")
+    for model_name, mape in results.items():
+        print(f"{model_name}: {mape:.4f}")
+
+
+if __name__ == "__main__":
+    main()
